@@ -1,4 +1,4 @@
-const ORIGIN = "https://snissn.github.io/pequalnp-index";
+const ORIGIN = "https://tree-db.github.io/pequalnp-index";
 
 export default {
   async fetch(request) {
