@@ -146,8 +146,7 @@
       const resp = await fetch(url, init);
       if (!resp || !resp.ok) return DEFAULT_SEARCH_CONFIG;
       const data = await resp.json();
-      searchConfig = mergeSearchConfig(data);
-      return searchConfig;
+      return mergeSearchConfig(data);
     } catch (_) {
       return DEFAULT_SEARCH_CONFIG;
     } finally {
@@ -358,6 +357,8 @@
   const MAX_RANGE_EVENTS = 25;
   const sourceCache = new Map();
   let worker = null;
+  let mountedStore = null;
+  let mountedManifestUrl = null;
   let nextRpcId = 1;
   const pendingRpcs = new Map();
   let searchSeq = 0;
@@ -389,6 +390,8 @@
       worker.terminate();
       worker = null;
     }
+    mountedStore = null;
+    mountedManifestUrl = null;
     for (const [, p] of pendingRpcs) {
       p.reject(new Error("Worker restarted"));
     }
@@ -857,10 +860,10 @@
 
   // --- Manifest & Best-Effort GitHub Release Metadata ---
 
-  async function loadPrimaryManifest() {
+  async function loadPrimaryManifest(cfg = searchConfig) {
     const params = new URLSearchParams(window.location.search);
     const packOverride = params.get("pack");
-    const manifestUrl = searchConfig.urls.manifest || DEFAULT_SEARCH_CONFIG.urls.manifest;
+    const manifestUrl = (cfg?.urls?.manifest) || DEFAULT_SEARCH_CONFIG.urls.manifest;
     const resp = await fetch(manifestUrl, { cache: "no-cache" });
     if (!resp.ok) {
       throw Object.assign(
@@ -942,8 +945,9 @@
 
   // --- Hydration Lifecycle ---
 
-  async function hydrateAndBoot({ force = false } = {}) {
+  async function hydrateAndBoot({ force = false, config = null } = {}) {
     if (state.hydrating) return;
+    const activeConfig = config ? mergeSearchConfig(config) : searchConfig;
     state.hydrating = true;
     state.ready = false;
     dom.body.dataset.appState = "hydrating";
@@ -975,11 +979,18 @@
         metaBytes,
         blockSize,
         remoteSegments
-      } = await loadPrimaryManifest();
+      } = await loadPrimaryManifest(activeConfig);
+      const targetStore = activeConfig.storeName || DEFAULT_SEARCH_CONFIG.storeName;
+      const targetManifestUrl = resolveManifestUrl(activeConfig.urls.manifest);
+      if (worker && ((mountedStore && mountedStore !== targetStore) || (mountedManifestUrl && mountedManifestUrl !== targetManifestUrl))) {
+        resetWorker();
+      }
+      mountedStore = targetStore;
+      mountedManifestUrl = targetManifestUrl;
       const hydrateRes = await rpc({
         op: "hydrate",
-        store: searchConfig.storeName || DEFAULT_SEARCH_CONFIG.storeName,
-        manifestUrl: resolveManifestUrl(),
+        store: targetStore,
+        manifestUrl: targetManifestUrl,
         packUrl,
         sha256,
         forceFullPack,
@@ -992,6 +1003,9 @@
       });
 
       const statsRes = await rpc({ op: "stats" });
+      if (config) {
+        applySearchConfig(activeConfig);
+      }
       const mergedManifest = Object.assign({}, fileManifest, hydrateRes?.manifest || {}, statsRes?.manifest || {});
       state.manifest = mergedManifest;
       state.cached = !!hydrateRes?.cached;
@@ -3869,10 +3883,9 @@
         const newPack = fresh.pack_sha256 || "";
         if ((newMeta && curMeta && newMeta !== curMeta) || (newPack && curPack && newPack !== curPack)) {
           (async () => {
-    const cfg = await loadSearchConfig();
-    applySearchConfig(cfg);
-    await hydrateAndBoot({ force: false });
-  })();
+            const cfg = await loadSearchConfig();
+            await hydrateAndBoot({ force: false, config: cfg });
+          })();
         }
       })
       .catch(() => {});
