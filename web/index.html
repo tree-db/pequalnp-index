@@ -58,10 +58,10 @@
       </div>
 
       <nav class="header-nav" aria-label="External links">
-        <a href="https://github.com/open-goat/pequalnp-proofs" target="_blank" rel="noopener noreferrer">Upstream Proofs</a>
+        <a id="header-repo-link" href="https://github.com/open-goat/pequalnp-proofs" target="_blank" rel="noopener noreferrer">Upstream Proofs</a>
         <a href="https://pequalnp.com" target="_blank" rel="noopener noreferrer">pequalnp.com</a>
         <a href="https://github.com/snissn/pequalnp-index" target="_blank" rel="noopener noreferrer">Index Repo</a>
-        <a href="https://treedb.dev" target="_blank" rel="noopener noreferrer">treedb.dev</a>
+        <a id="header-parent-link" href="https://treedb.dev" target="_blank" rel="noopener noreferrer">treedb.dev</a>
       </nav>
 
       <div class="header-status">
@@ -311,8 +311,8 @@
           <div id="results-list" class="results-list" role="listbox" aria-label="Matching Lean 4 declarations"></div>
 
           <div id="empty-state" class="tactile-card empty-state" hidden>
-            <h3>No matching declarations</h3>
-            <p>Try broadening your query, removing a facet filter, or searching by short symbol name.</p>
+            <h3 id="empty-state-title">No matching declarations</h3>
+            <p id="empty-state-desc">Try broadening your query, removing a facet filter, or searching by short symbol name.</p>
             <button id="empty-clear-btn" class="tactile-btn tactile-btn--primary tactile-btn--sm" type="button">Clear search &amp; filters</button>
           </div>
 

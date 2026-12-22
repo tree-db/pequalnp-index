@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "pequalnp-index",
+  "storeName": "formal-papers-v1",
+  "branding": {
+    "title": "P vs NP Lean 4 Proofs Index — Powered by TreeDB WASM",
+    "shortName": "P vs NP Proofs",
+    "ariaLabel": "P vs NP Proofs Index home",
+    "poweredBy": "TreeDB",
+    "description": "Instant zero-server search across machine-checked Lean 4 complexity-theory proofs from open-goat/pequalnp-proofs (pequalnp.com), powered by TreeDB WASM + OPFS."
+  },
+  "urls": {
+    "site": "https://pequalnp.treedb.dev",
+    "parent": "https://treedb.dev",
+    "repo": "https://github.com/open-goat/pequalnp-proofs",
+    "releaseTag": "https://github.com/snissn/pequalnp-index/releases/tag/treedb-index-latest",
+    "releaseApi": "https://api.github.com/repos/snissn/pequalnp-index/releases/tags/treedb-index-latest",
+    "manifest": "./release/manifest.json"
+  },
+  "facets": {
+    "lab": "Content type",
+    "area": "Mathematical areas",
+    "kind": "Declaration kind",
+    "sort": "Sort order"
+  },
+  "tabs": {
+    "areas": "Proof Tracks",
+    "search": "Search Declarations"
+  },
+  "emptyState": {
+    "title": "No matching declarations",
+    "description": "Try broadening your query, removing a facet filter, or searching by short symbol name.",
+    "actionLabel": "Clear search & filters"
+  },
+  "plugins": []
+}

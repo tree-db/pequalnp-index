@@ -27,6 +27,8 @@ func main() {
 		err = runVerify(os.Args[2:])
 	case "query":
 		err = runQuery(os.Args[2:])
+	case "stats":
+		err = runStats(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -41,15 +43,17 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage:
-  treedb-index build  --repo <dir> --out <dir> [--work-dir <dir>] [--commit <sha>] [--max-pack-mb 95]
+  treedb-index build  --repo <dir> --out <dir> [--sources-json <file>] [--config <file>] [--work-dir <dir>] [--commit <sha>] [--max-pack-mb 95]
   treedb-index verify --pack <tar.gz> [--max-pack-mb 95]
-  treedb-index query  --pack <tar.gz> [--q <query>] [--area <area>] [--kind <kind>] [--mega] [--carriers] [--sort relevance|name|area] [--limit 25]`)
+  treedb-index query  --pack <tar.gz> [--q <query>] [--area <area>] [--kind <kind>] [--mega] [--carriers] [--sort relevance|name|area] [--limit 25]
+  treedb-index stats  (--db <dir> | --pack <tar.gz>) [--config <file>]`)
 }
 
 func runBuild(args []string) error {
 	fs := flag.NewFlagSet("build", flag.ContinueOnError)
 	repoDir := fs.String("repo", ".", "path to single formal-papers repository root")
 	sourcesJSON := fs.String("sources-json", "", "path to JSON array of multi-repo SourceSpec entries")
+	configPath := fs.String("config", "", "optional path to search.config.json (objsearch.SearchConfig or web envelope)")
 	outDir := fs.String("out", "", "output directory for formal-papers-treedb.tar.gz, manifest.json, SHA256SUMS")
 	workDir := fs.String("work-dir", "", "optional scratch work directory for TreeDB (defaults to temp dir)")
 	commitSHA := fs.String("commit", "", "git commit SHA to stamp in manifest")
@@ -65,6 +69,12 @@ func runBuild(args []string) error {
 	}
 	if *noPack && *workDir == "" {
 		return errors.New("--work-dir is required when --no-pack is set")
+	}
+
+	if *configPath != "" {
+		if _, err := searchdb.LoadSearchConfig(*configPath); err != nil {
+			return err
+		}
 	}
 
 	scratch := *workDir
@@ -280,4 +290,51 @@ func runQuery(args []string) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(res)
+}
+
+func runStats(args []string) error {
+	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
+	dbDir := fs.String("db", "", "path to unpacked TreeDB directory (mutually exclusive with --pack)")
+	packPath := fs.String("pack", "", "path to formal-papers-treedb.tar.gz (mutually exclusive with --db)")
+	configPath := fs.String("config", "", "optional path to search.config.json (objsearch.SearchConfig or web envelope)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if (*dbDir == "") == (*packPath == "") {
+		return errors.New("exactly one of --db or --pack is required")
+	}
+
+	cfg := searchdb.DefaultSearchConfig()
+	if *configPath != "" {
+		var err error
+		cfg, err = searchdb.LoadSearchConfig(*configPath)
+		if err != nil {
+			return err
+		}
+	}
+
+	dir := *dbDir
+	if *packPath != "" {
+		tmp, err := os.MkdirTemp("", "treedb-index-stats-*")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = os.RemoveAll(tmp) }()
+		if err := searchdb.UnpackTarGz(*packPath, tmp, 0); err != nil {
+			return fmt.Errorf("unpack failed: %w", err)
+		}
+		dir = tmp
+	}
+
+	eng, err := searchdb.OpenEngine(dir)
+	if err != nil {
+		return fmt.Errorf("open TreeDB: %w", err)
+	}
+	defer func() { _ = eng.Close() }()
+
+	stats := eng.Stats()
+	stats.Config = &cfg
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(stats)
 }
