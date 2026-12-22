@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/snissn/pequalnp-index/tools/internal/leanparse"
+	"github.com/snissn/pequalnp-index/tools/internal/objsearch"
 )
 
 const (
@@ -139,10 +140,11 @@ type SearchResult struct {
 
 // StatsResult is returned by Engine.Stats.
 type StatsResult struct {
-	Manifest Manifest     `json:"manifest"`
-	Labs     []FacetCount `json:"labs,omitempty"`
-	Areas    []FacetCount `json:"areas"`
-	Kinds    []FacetCount `json:"kinds"`
+	Manifest Manifest                `json:"manifest"`
+	Config   *objsearch.SearchConfig `json:"config,omitempty"`
+	Labs     []FacetCount            `json:"labs,omitempty"`
+	Areas    []FacetCount            `json:"areas"`
+	Kinds    []FacetCount            `json:"kinds"`
 }
 
 // ModuleResult is returned by Engine.Module.
