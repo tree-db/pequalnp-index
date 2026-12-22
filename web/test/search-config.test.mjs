@@ -63,7 +63,7 @@ function makeEl(id, tag = "div") {
   };
 }
 
-function loadAppForConfig(fetchImpl, { href = "https://pequalnp.treedb.dev/" } = {}) {
+function loadAppForConfig(fetchImpl, { href = "https://pequalnp.treedb.dev/", autoReplyWorker = false } = {}) {
   const elements = new Map();
   const getEl = (id) => {
     if (!elements.has(id)) elements.set(id, makeEl(id));
@@ -87,6 +87,7 @@ function loadAppForConfig(fetchImpl, { href = "https://pequalnp.treedb.dev/" } =
   getEl("kind-facets").closest = (sel) => (sel === ".facet-group" ? kindGroup : null);
 
   const metaDesc = makeEl("meta-desc", "meta");
+  const documentListeners = new Map();
   const documentObj = {
     title: "",
     body: { dataset: {} },
@@ -101,19 +102,41 @@ function loadAppForConfig(fetchImpl, { href = "https://pequalnp.treedb.dev/" } =
     },
     querySelectorAll() { return []; },
     createElement(tag) { return makeEl(`dyn-${tag}`, tag); },
-    addEventListener() {},
+    addEventListener(type, fn) {
+      if (!documentListeners.has(type)) documentListeners.set(type, []);
+      documentListeners.get(type).push(fn);
+    },
   };
 
+  const workers = [];
   const workerMessages = [];
   class MockWorker {
     constructor() {
       this.onmessage = null;
       this.onerror = null;
+      this.terminated = false;
+      this.messages = [];
+      workers.push(this);
     }
     postMessage(msg) {
+      this.messages.push(msg);
       workerMessages.push(msg);
+      if (autoReplyWorker && msg && msg.id != null) {
+        queueMicrotask(() => {
+          if (this.terminated || typeof this.onmessage !== "function") return;
+          if (msg.op === "hydrate") {
+            this.onmessage({ data: { id: msg.id, ok: true, result: { cached: true, mode: "full-pack", manifest: { pack_sha256: "sha-v1", total_decls: 1, total_files: 1 } } } });
+          } else if (msg.op === "stats") {
+            this.onmessage({ data: { id: msg.id, ok: true, result: { manifest: { pack_sha256: "sha-v1", total_decls: 1, total_files: 1 }, labs: [], areas: [], kinds: [] } } });
+          } else {
+            this.onmessage({ data: { id: msg.id, ok: true, result: {} } });
+          }
+        });
+      }
     }
-    terminate() {}
+    terminate() {
+      this.terminated = true;
+    }
   }
 
   const windowObj = {
@@ -130,6 +153,11 @@ function loadAppForConfig(fetchImpl, { href = "https://pequalnp.treedb.dev/" } =
     Worker: MockWorker,
   };
 
+  let nowMs = 1_000_000;
+  const FakeDate = class extends Date {
+    static now() { return nowMs; }
+  };
+
   const sandbox = {
     window: windowObj,
     document: documentObj,
@@ -141,6 +169,7 @@ function loadAppForConfig(fetchImpl, { href = "https://pequalnp.treedb.dev/" } =
     AbortController,
     URL,
     URLSearchParams,
+    Date: FakeDate,
     CustomEvent: class CustomEvent { constructor(t, o) { this.type = t; this.detail = o?.detail; } },
     performance: { now: () => 0 },
     console,
@@ -161,7 +190,14 @@ function loadAppForConfig(fetchImpl, { href = "https://pequalnp.treedb.dev/" } =
     metaDesc,
     facetLabels,
     getEl,
+    workers,
     workerMessages,
+    advanceNow(ms) { nowMs += ms; },
+    dispatchDocumentEvent(type) {
+      for (const fn of documentListeners.get(type) || []) {
+        fn();
+      }
+    },
   };
 }
 
@@ -302,4 +338,73 @@ test("resolveManifestUrl preserves relative default for subdirectory deployments
     env.resolveManifestUrl("https://cdn.example.org/manifest.json", "https://example.org/pequalnp/index.html"),
     "https://cdn.example.org/manifest.json"
   );
+});
+
+test("visibilitychange refresh replaces worker when refreshed config changes storeName", async () => {
+  let version = 1;
+  const env = loadAppForConfig(
+    async (url) => {
+      const s = String(url);
+      if (s.includes("search.config.json")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            schemaVersion: 1,
+            id: `corpus-v${version}`,
+            storeName: `store-v${version}`,
+            branding: {
+              title: `Corpus v${version}`,
+              shortName: `V${version}`,
+              ariaLabel: `V${version} home`,
+              description: `Description v${version}`,
+            },
+            urls: {
+              manifest: `./release-v${version}/manifest.json`,
+            },
+            plugins: [],
+          }),
+        };
+      }
+      if (s.includes("manifest.json")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pack_file: `pack-v${version}.tar.gz`,
+            pack_sha256: `sha-v${version}`,
+            total_decls: 1,
+            total_files: 1,
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    { autoReplyWorker: true }
+  );
+
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(env.workers.length, 1);
+  assert.equal(env.workers[0].terminated, false);
+  assert.equal(env.workers[0].messages.find((m) => m.op === "hydrate")?.store, "store-v1");
+  assert.equal(env.documentObj.title, "Corpus v1");
+
+  // Simulate tab hidden for >3 minutes and a new config/store deployed.
+  version = 2;
+  env.documentObj.visibilityState = "hidden";
+  env.dispatchDocumentEvent("visibilitychange");
+  env.advanceNow(181_000);
+  env.documentObj.visibilityState = "visible";
+  env.dispatchDocumentEvent("visibilitychange");
+
+  await new Promise((r) => setTimeout(r, 60));
+
+  assert.equal(env.workers.length, 2, "expected a new worker to be created after storeName changed");
+  assert.equal(env.workers[0].terminated, true, "expected previous worker to be terminated before switching stores");
+  assert.equal(env.workers[1].terminated, false);
+  const secondHydrate = env.workers[1].messages.find((m) => m.op === "hydrate");
+  assert.ok(secondHydrate, "expected hydrate RPC on replacement worker");
+  assert.equal(secondHydrate.store, "store-v2");
+  assert.equal(secondHydrate.manifestUrl, "https://pequalnp.treedb.dev/release-v2/manifest.json");
+  assert.equal(env.documentObj.title, "Corpus v2");
 });

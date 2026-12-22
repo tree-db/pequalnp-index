@@ -3,6 +3,7 @@ package searchdb
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,8 +29,80 @@ func TestLoadSearchConfigWebEnvelope(t *testing.T) {
 	if cfg.SiteURL != "https://pequalnp.treedb.dev" {
 		t.Fatalf("cfg.SiteURL = %q, want https://pequalnp.treedb.dev", cfg.SiteURL)
 	}
+	if cfg.ManifestURL != "https://pequalnp.treedb.dev/release/manifest.json" {
+		t.Fatalf("cfg.ManifestURL = %q, want https://pequalnp.treedb.dev/release/manifest.json", cfg.ManifestURL)
+	}
 	if len(cfg.Facets) < 4 {
 		t.Fatalf("expected >=4 facets, got %d", len(cfg.Facets))
+	}
+}
+
+func TestLoadSearchConfigResolvesRelativeManifestURL(t *testing.T) {
+	cases := []struct {
+		name     string
+		site     string
+		manifest string
+		want     string
+	}{
+		{
+			name:     "root site with dot-relative manifest",
+			site:     "https://pequalnp.treedb.dev",
+			manifest: "./release/manifest.json",
+			want:     "https://pequalnp.treedb.dev/release/manifest.json",
+		},
+		{
+			name:     "subdirectory site without trailing slash",
+			site:     "https://example.org/pequalnp",
+			manifest: "./release/manifest.json",
+			want:     "https://example.org/pequalnp/release/manifest.json",
+		},
+		{
+			name:     "subdirectory site with trailing slash",
+			site:     "https://example.org/pequalnp/",
+			manifest: "./release/manifest.json",
+			want:     "https://example.org/pequalnp/release/manifest.json",
+		},
+		{
+			name:     "subdirectory site with root-relative manifest",
+			site:     "https://example.org/pequalnp/",
+			manifest: "/release/manifest.json",
+			want:     "https://example.org/release/manifest.json",
+		},
+		{
+			name:     "absolute manifest URL preserved",
+			site:     "https://example.org/pequalnp/",
+			manifest: "https://cdn.example.org/manifest.json",
+			want:     "https://cdn.example.org/manifest.json",
+		},
+	}
+
+	tmpDir := t.TempDir()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{
+				"schemaVersion": 1,
+				"id":            "pequalnp-index",
+				"branding":      map[string]any{"title": "Test Index", "shortName": "Test"},
+				"urls": map[string]any{
+					"site":     tc.site,
+					"manifest": tc.manifest,
+				},
+			})
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			cfgPath := filepath.Join(tmpDir, "search.config.json")
+			if err := os.WriteFile(cfgPath, raw, 0o600); err != nil {
+				t.Fatalf("write config: %v", err)
+			}
+			cfg, err := LoadSearchConfig(cfgPath)
+			if err != nil {
+				t.Fatalf("LoadSearchConfig: %v", err)
+			}
+			if cfg.ManifestURL != tc.want {
+				t.Fatalf("cfg.ManifestURL = %q, want %q", cfg.ManifestURL, tc.want)
+			}
+		})
 	}
 }
 

@@ -115,8 +115,8 @@ func (w webSearchConfig) toObjSearchConfig() objsearch.SearchConfig {
 		if isAbsHTTPURL(w.URLs.Repo) {
 			cfg.RepoURL = w.URLs.Repo
 		}
-		if isAbsHTTPURL(w.URLs.Manifest) {
-			cfg.ManifestURL = w.URLs.Manifest
+		if resolved := resolveManifestURL(w.URLs.Manifest, cfg.SiteURL); resolved != "" {
+			cfg.ManifestURL = resolved
 		}
 	}
 	if len(w.Facets) > 0 {
@@ -148,6 +148,35 @@ func (w webSearchConfig) toObjSearchConfig() objsearch.SearchConfig {
 		}
 	}
 	return cfg
+}
+
+func resolveManifestURL(rawManifest, siteURL string) string {
+	rawManifest = strings.TrimSpace(rawManifest)
+	if rawManifest == "" {
+		return ""
+	}
+	if isAbsHTTPURL(rawManifest) {
+		return rawManifest
+	}
+	if !isAbsHTTPURL(siteURL) {
+		return ""
+	}
+	base, err := url.Parse(siteURL)
+	if err != nil {
+		return ""
+	}
+	ref, err := url.Parse(rawManifest)
+	if err != nil {
+		return ""
+	}
+	if base.Path != "" && !strings.HasSuffix(base.Path, "/") {
+		base.Path += "/"
+	}
+	resolved := base.ResolveReference(ref).String()
+	if !isAbsHTTPURL(resolved) {
+		return ""
+	}
+	return resolved
 }
 
 func isAbsHTTPURL(raw string) bool {
